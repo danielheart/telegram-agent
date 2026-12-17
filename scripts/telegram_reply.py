@@ -5,6 +5,7 @@ import argparse
 import importlib.util
 import json
 import os
+import subprocess
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATE = os.path.join(
@@ -31,9 +32,26 @@ def main():
     if args.photo or args.video:
         field = "photo" if args.photo else "video"
         method = "sendPhoto" if args.photo else "sendVideo"
+        fields = {"chat_id": args.chat_id, "caption": args.text or None}
+        if args.video:
+            # Telegram clients squash the preview if sendVideo omits dimensions.
+            try:
+                probe = subprocess.run(
+                    ["ffprobe", "-v", "error", "-select_streams", "v:0",
+                     "-show_entries", "stream=width,height:format=duration",
+                     "-of", "json", os.path.expanduser(args.video)],
+                    capture_output=True, text=True, timeout=15, check=True)
+                info = json.loads(probe.stdout)
+                stream = info["streams"][0]
+                fields["width"] = str(stream["width"])
+                fields["height"] = str(stream["height"])
+                fields["duration"] = str(round(float(info["format"]["duration"])))
+                fields["supports_streaming"] = "true"
+            except Exception:
+                pass
         result = helper.call_multipart(
             method,
-            {"chat_id": args.chat_id, "caption": args.text or None},
+            fields,
             field,
             os.path.expanduser(args.photo or args.video),
             timeout=120,
