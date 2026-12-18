@@ -39,6 +39,8 @@ while True:
                 reply_to = {
                     "message_id": quoted.get("message_id"),
                     "from": ((qsender.get("first_name") or "") + " " + (qsender.get("last_name") or "")).strip(),
+                    "from_id": qsender.get("id"),
+                    "from_username": qsender.get("username"),
                     "text": quoted.get("text") or quoted.get("caption") or "",
                     **(
                         {"media_type": u["_reply_media_type"],
@@ -54,6 +56,8 @@ while True:
                 "chat_type": chat.get("type"),
                 "message_id": msg.get("message_id"),
                 "from": ((sender.get("first_name") or "") + " " + (sender.get("last_name") or "")).strip(),
+                "from_id": sender.get("id"),
+                "from_username": sender.get("username"),
                 "text": msg.get("text") or msg.get("caption") or "",
                 **(
                     {"media_type": u["_media_type"], "media_path": u.get("_media_path")}
