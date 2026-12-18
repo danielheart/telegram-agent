@@ -7,6 +7,7 @@
 请按随附的 telegram-agent 技能包，帮我把你接入 Telegram，效果要和包里 SKILL.md 描述的一致：群里艾特或私聊机器人立刻显示「正在输入」并快速回复，空闲零模型 token，主对话不被占用。
 
 要求：
+0. 先看 SKILL.md 顶部的「Telegram 接入任务清单」，按清单逐项执行、逐项验证，做完把清单逐项结果（✅/❌ + 验证证据）汇报给我；填完 token 不算完成，清单没全绿不许说接入完成。
 1. 先读技能包的 SKILL.md，按里面的架构和启动步骤做，不要自己另 invent 一套。
 2. 我已经用 BotFather 创建了机器人。Token 不要让我发在聊天里，用你平台的安全凭据入口让我填；代码和配置里不许出现 token。
 3. 如果你不在 Muse 环境，只适配 scripts/telegram.py 里的 get_token() 取 token 方式，其余逻辑不要改。
