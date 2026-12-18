@@ -11,7 +11,7 @@
 1. 先读技能包的 SKILL.md，按里面的架构和启动步骤做，不要自己另 invent 一套。
 2. 我已经用 BotFather 创建了机器人。Token 不要让我发在聊天里，用你平台的安全凭据入口让我填；代码和配置里不许出现 token。
 3. 如果你不在 Muse 环境，只适配 scripts/telegram.py 里的 get_token() 取 token 方式，其余逻辑不要改。
-4. 机器人绑定成功后必做、不可跳过：自己调用 setMySettings 设 can_communicate_with_bots=true、can_read_all_group_messages=true，一次开启 Bot-to-Bot 并关闭群聊隐私模式，不要引导我去 BotFather 操作；用 getMe 的 can_read_all_group_messages=true 验证，没完成不算安装完成。把机器人拉进我的群后，先 get-me 验证，把 bot_id / bot_username 填 config.json。不要写死单个 group_id：所有群里艾特或回复机器人的消息都要回复，普通群消息不回。
+4. 机器人绑定成功后必做、不可跳过：自己调用 setMySettings 设 can_communicate_with_bots=true、can_read_all_group_messages=true，一次开启 Bot-to-Bot 并关闭群聊隐私模式，不要引导我去 BotFather 操作；用 getMe 的 can_read_all_group_messages=true 验证，没完成不算安装完成。先 get-me 验证，把 bot_id / bot_username 填 config.json。不要写死单个 group_id：所有群里艾特或回复机器人的消息都要回复，普通群消息不回。
 5. 监听器用分离进程启动，不要挂在主对话后台任务里让主窗口一直显示运行中。
 6. 开一个专用值班对话窗口（只开这一个，以后不要轮换新建、不要归档出一堆聊天），让它按 SKILL.md 的循环常驻待命：阻塞等待脚本、一条命令回复、不汇报。
 7. 遵守 SKILL.md 的关键坑和省 token 原则：简单消息脚本秒回；回复时不读文档、不查记忆、不搜索，除非需要查证；兜底检查用纯脚本，只在异常时唤醒模型。

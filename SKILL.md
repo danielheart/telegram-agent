@@ -13,8 +13,7 @@
 - [ ] 5. 监听器用分离进程启动，心跳正常 polling；确认没有第二个实例在抢 getUpdates（409 冲突）
 - [ ] 6. 开一个专用值班窗口（只开一个，不轮换新建），阻塞等待、一条命令回复
 - [ ] 7. 过滤规则确认：所有群只回 @本机器人 或回复本机器人的消息（发送者是人是机器人都处理），普通群消息不回
-- [ ] 8. 实测三项并汇报：私聊回复、群里 @ 回复、另一个机器人 @ 本机器人能收到并回复
-- [ ] 9. 把本清单逐项结果（✅/❌ + 验证证据）发给主人，全部 ✅ 才算接入完成
+- [ ] 8. 把本清单逐项结果（✅/❌ + 验证证据）发给主人，全部 ✅ 才算接入完成
 
 ## 架构
 
@@ -73,7 +72,7 @@ Telegram 群/私聊
 ## 启动步骤
 
 1. 保存 token 到安全存储，运行 `python3 scripts/telegram.py get-me` 验证。绑定成功后立刻必做：自己调用 `setMySettings` 设 `can_communicate_with_bots=true`、`can_read_all_group_messages=true`，一次开启 Bot-to-Bot 并关闭群聊隐私模式，不要引导主人去 BotFather；getMe 验证 `can_read_all_group_messages=true`。
-2. 把机器人拉进群，把 getMe 的 bot_id / bot_username 填进 config.json（不填 group_id）。
+2. 把 getMe 的 bot_id / bot_username 填进 config.json（不填 group_id）。
 3. 分离启动监听器：
    `setsid python3 scripts/listener.py >> state/listener.log 2>&1 < /dev/null &`
 4. 开一个专用对话窗口（只开这一个），把 PROMPT.md 里的值班指令发给它。
