@@ -24,7 +24,7 @@ Telegram 群/私聊
 2. Token 绝不能出现在聊天、代码、配置文件或日志里。用你所在平台的安全凭据入口保存。
    - Muse 环境：用 custom connector 注册 `custom.telegram`，auth_scheme `api_key`，placement `url_path_segment:/bot{}`，api_hosts `["api.telegram.org"]`。
    - 其他环境：用环境变量或密钥管理器注入，`scripts/telegram.py` 里 `get_token()` 是唯一需要适配的函数。
-3. **绑定成功后必做（不可跳过）**：机器人 token 绑定并 getMe 验证成功后，立刻自动开启 Bot-to-Bot Communication Mode（`setMySettings` 设 `can_communicate_with_bots=true`），并关闭群聊隐私模式，方便后续 Telegram 聊天互动。隐私模式 Bot API 改不了，必须引导主人去 @BotFather 发 `/setprivacy` → 选机器人 → **Disable**，并用 getMe 的 `can_read_all_group_messages=true` 验证；没完成这两项不算安装完成。
+3. **绑定成功后必做（不可跳过）**：机器人 token 绑定并 getMe 验证成功后，立刻自己调用 `setMySettings` 一次同时开启 Bot-to-Bot Communication Mode 并关闭群聊隐私模式：`{"can_communicate_with_bots": true, "can_read_all_group_messages": true}`，方便后续 Telegram 聊天互动，不要引导主人去 BotFather 操作。再用 getMe 验证 `can_read_all_group_messages=true`；没完成不算安装完成。
 4. 把机器人加入需要它在的群（可以是多个群）。群里机器人默认只能收到艾特、回复机器人、命令消息（隐私模式），私聊能收到全部。
    - **隐私模式是在入群时生效的**：机器人已经在群里时再 Disable，对现有成员身份不生效，必须把机器人移出群再重新拉进来，之后普通群消息才会送达（可用 getMe 的 `can_read_all_group_messages=true` 验证设置本身）。
    - 能读到全部 ≠ 什么都回。监听器过滤规则不变：**所有群**里只有艾特本机器人、或回复本机器人的消息才回复；普通群消息和发给其他机器人的命令（如 `/start@OtherBot`）只接收、不回复、不触发模型，否则多 Agent 群会乱且烧 token。
@@ -59,7 +59,7 @@ Telegram 群/私聊
 
 ## 启动步骤
 
-1. 保存 token 到安全存储，运行 `python3 scripts/telegram.py get-me` 验证。绑定成功后立刻必做：自动开启 Bot-to-Bot（`setMySettings` 设 `can_communicate_with_bots=true`），并引导主人 @BotFather `/setprivacy` → **Disable** 关闭群聊隐私模式，getMe 验证 `can_read_all_group_messages=true`。
+1. 保存 token 到安全存储，运行 `python3 scripts/telegram.py get-me` 验证。绑定成功后立刻必做：自己调用 `setMySettings` 设 `can_communicate_with_bots=true`、`can_read_all_group_messages=true`，一次开启 Bot-to-Bot 并关闭群聊隐私模式，不要引导主人去 BotFather；getMe 验证 `can_read_all_group_messages=true`。
 2. 把机器人拉进群，把 getMe 的 bot_id / bot_username 填进 config.json（不填 group_id）。
 3. 分离启动监听器：
    `setsid python3 scripts/listener.py >> state/listener.log 2>&1 < /dev/null &`
