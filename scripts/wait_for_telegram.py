@@ -32,6 +32,22 @@ while True:
             msg = u.get("message") or {}
             chat = msg.get("chat") or {}
             sender = msg.get("from") or {}
+            quoted = msg.get("reply_to_message") or {}
+            qsender = quoted.get("from") or {}
+            reply_to = None
+            if quoted:
+                reply_to = {
+                    "message_id": quoted.get("message_id"),
+                    "from": ((qsender.get("first_name") or "") + " " + (qsender.get("last_name") or "")).strip(),
+                    "text": quoted.get("text") or quoted.get("caption") or "",
+                    **(
+                        {"media_type": u["_reply_media_type"],
+                         "media_path": u.get("_reply_media_path")}
+                        if u.get("_reply_media_type") else {}
+                    ),
+                    **({"media_error": u["_reply_media_error"]}
+                       if u.get("_reply_media_error") else {}),
+                }
             out.append({
                 "update_id": u.get("update_id"),
                 "chat_id": chat.get("id"),
@@ -44,6 +60,7 @@ while True:
                     if u.get("_media_type") else {}
                 ),
                 **({"media_error": u["_media_error"]} if u.get("_media_error") else {}),
+                **({"reply_to": reply_to} if reply_to else {}),
             })
         print(json.dumps({"pending": out}, ensure_ascii=False), flush=True)
         break

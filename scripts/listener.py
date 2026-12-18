@@ -101,9 +101,8 @@ def fast_reply(update):
     return None
 
 
-def attach_media(update):
-    """Download photo/video/animation/document so the responder can see it."""
-    msg = update.get("message") or {}
+def _download_media(msg, dest_stem):
+    """Return (media_type, dest_or_None, error_or_None) for a message's media."""
     media_type = file_id = ext = None
     if msg.get("photo"):
         media_type, file_id, ext = "photo", msg["photo"][-1].get("file_id"), ".jpg"
@@ -117,18 +116,43 @@ def attach_media(update):
         file_id = doc.get("file_id")
         ext = os.path.splitext(doc.get("file_name") or "")[1] or ".bin"
     if not file_id:
-        return
-    dest = os.path.join(STATE_DIR, "media", f"{update.get('update_id')}{ext}")
+        return None, None, None
+    dest = os.path.join(STATE_DIR, "media", f"{dest_stem}{ext}")
     try:
         result = helper.download_file(file_id, dest)
     except Exception as exc:
         result = {"ok": False, "description": str(exc)}
-    update["_media_type"] = media_type
     if result.get("ok"):
-        update["_media_path"] = dest
-    else:
-        update["_media_error"] = str(result.get("description") or result)[:200]
-    print(f"media {media_type} update={update.get('update_id')} ok={result.get('ok')}", flush=True)
+        return media_type, dest, None
+    return media_type, None, str(result.get("description") or result)[:200]
+
+
+def attach_media(update):
+    """Download photo/video/animation/document so the responder can see it.
+
+    Also downloads media from the quoted (reply_to_message) message, so a
+    reply like "@bot look at this video" carries the quoted video itself.
+    """
+    msg = update.get("message") or {}
+    media_type, dest, error = _download_media(msg, update.get("update_id"))
+    if media_type:
+        update["_media_type"] = media_type
+        if dest:
+            update["_media_path"] = dest
+        if error:
+            update["_media_error"] = error
+        print(f"media {media_type} update={update.get('update_id')} ok={bool(dest)}", flush=True)
+    quoted = msg.get("reply_to_message") or {}
+    if quoted:
+        rtype, rdest, rerror = _download_media(
+            quoted, f"{update.get('update_id')}-reply")
+        if rtype:
+            update["_reply_media_type"] = rtype
+            if rdest:
+                update["_reply_media_path"] = rdest
+            if rerror:
+                update["_reply_media_error"] = rerror
+            print(f"reply media {rtype} update={update.get('update_id')} ok={bool(rdest)}", flush=True)
 
 
 def typing_loop(update_id, chat_id):
