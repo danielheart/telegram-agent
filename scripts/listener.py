@@ -101,28 +101,63 @@ def fast_reply(update):
     return None
 
 
+MEDIA_INDEX = os.path.join(STATE_DIR, "media", ".download-index.json")
+
+
+def _load_media_index():
+    try:
+        with open(MEDIA_INDEX, encoding="utf-8") as fh:
+            index = json.load(fh)
+        return index if isinstance(index, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _save_media_index(index):
+    os.makedirs(os.path.dirname(MEDIA_INDEX), exist_ok=True)
+    tmp = MEDIA_INDEX + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(index, fh, ensure_ascii=False)
+    os.replace(tmp, MEDIA_INDEX)
+
+
 def _download_media(msg, dest_stem):
-    """Return (media_type, dest_or_None, error_or_None) for a message's media."""
-    media_type = file_id = ext = None
+    """Return (media_type, dest_or_None, error_or_None) for a message's media.
+
+    Attachments are deduplicated by file_unique_id (falling back to
+    file_id): if the same attachment was downloaded before and the local
+    file still exists, reuse that path instead of downloading again.
+    """
+    media_type = file_id = unique_id = ext = None
     if msg.get("photo"):
-        media_type, file_id, ext = "photo", msg["photo"][-1].get("file_id"), ".jpg"
+        item = msg["photo"][-1]
+        media_type, ext = "photo", ".jpg"
     elif msg.get("video"):
-        media_type, file_id, ext = "video", msg["video"].get("file_id"), ".mp4"
+        item, media_type, ext = msg["video"], "video", ".mp4"
     elif msg.get("animation"):
-        media_type, file_id, ext = "video", msg["animation"].get("file_id"), ".mp4"
+        item, media_type, ext = msg["animation"], "video", ".mp4"
     elif msg.get("document"):
-        doc = msg["document"]
-        media_type = "document"
-        file_id = doc.get("file_id")
-        ext = os.path.splitext(doc.get("file_name") or "")[1] or ".bin"
+        item, media_type = msg["document"], "document"
+        ext = os.path.splitext(item.get("file_name") or "")[1] or ".bin"
+    else:
+        return None, None, None
+    file_id = item.get("file_id")
+    unique_id = item.get("file_unique_id") or file_id
     if not file_id:
         return None, None, None
+    index = _load_media_index()
+    cached = index.get(unique_id)
+    if cached and os.path.isfile(cached):
+        print(f"media dedupe hit {unique_id} -> {cached}", flush=True)
+        return media_type, cached, None
     dest = os.path.join(STATE_DIR, "media", f"{dest_stem}{ext}")
     try:
         result = helper.download_file(file_id, dest)
     except Exception as exc:
         result = {"ok": False, "description": str(exc)}
     if result.get("ok"):
+        index[unique_id] = dest
+        _save_media_index(index)
         return media_type, dest, None
     return media_type, None, str(result.get("description") or result)[:200]
 
