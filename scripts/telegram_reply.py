@@ -5,7 +5,6 @@ import argparse
 import importlib.util
 import json
 import os
-import subprocess
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATE = os.path.join(
@@ -25,37 +24,31 @@ def main():
     parser.add_argument("--chat-id", required=True)
     parser.add_argument("--reply-to", type=int)
     parser.add_argument("--text", default="")
-    parser.add_argument("--photo")
-    parser.add_argument("--video")
+    parser.add_argument("--photo", action="append", default=[],
+                        help="repeatable; 2+ media go out as one album")
+    parser.add_argument("--video", action="append", default=[],
+                        help="repeatable; 2+ media go out as one album")
     args = parser.parse_args()
 
-    if args.photo or args.video:
-        field = "photo" if args.photo else "video"
-        method = "sendPhoto" if args.photo else "sendVideo"
+    items = ([("photo", p) for p in args.photo]
+             + [("video", v) for v in args.video])
+    if len(items) > 1:
+        result = helper.send_media_group(
+            args.chat_id, items, args.text, args.reply_to)
+    elif items:
+        field, path = items[0]
+        method = "sendPhoto" if field == "photo" else "sendVideo"
         fields = {"chat_id": args.chat_id, "caption": args.text or None}
-        if args.video:
+        if field == "video":
             # Telegram clients squash the preview if sendVideo omits dimensions.
-            try:
-                probe = subprocess.run(
-                    ["ffprobe", "-v", "error", "-select_streams", "v:0",
-                     "-show_entries", "stream=width,height:format=duration",
-                     "-of", "json", os.path.expanduser(args.video)],
-                    capture_output=True, text=True, timeout=15, check=True)
-                info = json.loads(probe.stdout)
-                stream = info["streams"][0]
-                fields["width"] = str(stream["width"])
-                fields["height"] = str(stream["height"])
-                fields["duration"] = str(round(float(info["format"]["duration"])))
-                fields["supports_streaming"] = "true"
-            except Exception:
-                pass
+            for key, value in helper.video_probe(path).items():
+                fields[key] = str(value)
+            fields["supports_streaming"] = "true"
+        if args.reply_to is not None:
+            fields["reply_parameters"] = json.dumps(
+                {"message_id": args.reply_to})
         result = helper.call_multipart(
-            method,
-            fields,
-            field,
-            os.path.expanduser(args.photo or args.video),
-            timeout=120,
-        )
+            method, fields, field, os.path.expanduser(path), timeout=120)
     else:
         payload = {"chat_id": args.chat_id, "text": args.text}
         if args.reply_to is not None:

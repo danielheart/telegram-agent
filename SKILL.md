@@ -22,10 +22,10 @@ Telegram 群/私聊
   -> listener.py（分离进程长轮询 getUpdates，纯脚本）
        - 立刻 sendChatAction typing，每 4 秒续、每 1 秒检查是否已回复
        - 简单消息（你好/在吗/测试/几点）脚本秒回，零 token
-       - 其他消息写入 state/telegram-state.json 的 pending 队列；带图片/视频/动画/文档的先自动下载到 state/media/（按 file_unique_id 去重，已下载过的不重复下载），pending 里附 media_type/media_path
+       - 其他消息写入 state/telegram-state.json 的 pending 队列；带图片/视频/动画/文档的先自动下载到 state/media/（按 file_unique_id 去重，已下载过的不重复下载），pending 里附 media_type/media_path；相册组（media_group_id）多条合并为一条 pending，caption/@ 以组内任一条为准，全部附件下载后附 media_paths/media_items（media_path 为第一张，向后兼容）
   -> 专用值班对话窗口（常驻热启动，只开一个，不要轮换新建）
        - 阻塞运行 wait_for_telegram.py 21600 等消息，等待零 token；脚本强制最少等 6 小时，避免空超时反复唤醒模型
-       - 收到后用 telegram_reply.py 一条命令发送并更新状态；pending 带 media_path 时图片直接看、视频抽帧看，发图/视频加 --photo/--video 路径，--text 作说明
+       - 收到后用 telegram_reply.py 一条命令发送并更新状态；pending 带 media_path 时图片直接看、视频抽帧看，发图/视频加 --photo/--video 路径（可重复，2 张以上自动相册组一条发出），--text 作说明
        - 立刻回到等待，不汇报
   -> hook_fallback.sh（可选兜底，纯脚本检查）
        - 消息超过 3 分钟未回复，或监听器心跳过期，才唤醒主 Agent
@@ -89,7 +89,8 @@ Telegram 群/私聊
 7. **限消息次数，不限死字数。** 刷屏的本质是条数。主持人按议题复杂度在开场简介里定消息预算（如总共 6 条、每人 2 条）；单条长度按内容需要，仍不啰嗦。不要统一套固定字数上限。
 8. **@ 的纪律。** 普通发言每条最多 @ 一人，绝不同时 @ 两人；主持人开场或需要多人同时回复时可以一条 @ 多人。只是确认「收到」时不 @ 任何人、不交回主持人，避免冗余触发。
 9. **相同内容转交用引用，不重复发送。** 同一份内容（同一参考图/附件 + 同一提示词）要交给群里另一位小伙伴时，不要把附件和提示词再发一遍：引用（reply）原消息并 @ 对方即可，被引用消息完整携带原附件和说明文字（2026-12-19 实测：引用消息的 `reply_to_message` 含原图和完整 caption）。这与第 3 条不冲突——日常群回复不引用，转交相同任务时引用原消息代替重复发送。
-10. **附件去重下载。** 相同的消息附件如果已经下载过，不要重复下载。监听器按 `file_unique_id`（无则 `file_id`）查 `state/media/.download-index.json`，命中且本地文件还在就复用已有路径（wait 输出的 `media_path` 指向已有文件），不调用下载。
+10. **多张参考图一次相册组发送，不分开发。** 两张以上参考图/附件交给小伙伴时，用 `telegram.py send-media-group`（或 telegram_reply.py 重复 --photo/--video）一次发成相册组，caption 放第一项并写清每张图的用途（如图1母版锁脸、图2只取装扮角度），不要一张一条分开发——分开发对方容易只收到一张、也对不上说明。接收端监听器已按 media_group_id 合并相册组、下载全部附件。
+11. **附件去重下载。** 相同的消息附件如果已经下载过，不要重复下载。监听器按 `file_unique_id`（无则 `file_id`）查 `state/media/.download-index.json`，命中且本地文件还在就复用已有路径（wait 输出的 `media_path` 指向已有文件），不调用下载。
 
 ## 主人识别（owner_id）
 

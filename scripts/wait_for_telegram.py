@@ -63,6 +63,12 @@ while True:
                     {"media_type": u["_media_type"], "media_path": u.get("_media_path")}
                     if u.get("_media_type") else {}
                 ),
+                **(
+                    {"media_group_id": u["_media_group_id"],
+                     "media_paths": u.get("_media_paths") or [],
+                     "media_items": u.get("_media_items") or []}
+                    if u.get("_media_group_id") else {}
+                ),
                 **({"media_error": u["_media_error"]} if u.get("_media_error") else {}),
                 **({"reply_to": reply_to} if reply_to else {}),
             })

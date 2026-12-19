@@ -18,9 +18,9 @@
 - `SKILL.md`：架构、启动步骤、关键坑、省 token 原则。先读这个。
 - `PROMPT.md`：复制给其他 Agent 的接入提示词 + 值班窗口指令。
 - `config.example.json`：复制为 `config.json` 后填机器人 id/用户名；不要写死单个群 id，所有群的艾特都要处理。
-- `scripts/telegram.py`：Bot API 助手（get-me / get-updates / send-message / send-photo / send-video / download-file / send-chat-action）。
-- `scripts/listener.py`：分离进程长轮询监听器，typing + 简单消息秒回 + 排队 + 图片/视频/文档自动下载（按 file_unique_id 去重，已下载的附件不重复下载、复用本地路径）。
+- `scripts/telegram.py`：Bot API 助手（get-me / get-updates / send-message / send-photo / send-video / send-media-group（多图/视频一次相册组，--media photo:<路径|file_id> 可重复、caption 放第一项）/ download-file / send-chat-action）。
+- `scripts/listener.py`：分离进程长轮询监听器，typing + 简单消息秒回 + 排队 + 图片/视频/文档自动下载（按 file_unique_id 去重，已下载的附件不重复下载、复用本地路径；相册组按 media_group_id 合并为一条队列项、全部附件下载，wait 输出 media_paths）。
 - `scripts/wait_for_telegram.py`：值班窗口阻塞等待新消息。
-- `scripts/telegram_reply.py`：一条命令发送文字/图片/视频回复并更新状态。
+- `scripts/telegram_reply.py`：一条命令发送文字/图片/视频回复并更新状态（--photo/--video 可重复，2 张以上相册组一条发出）。
 
 Token 绝不进代码和配置：Muse 环境用安全凭据入口注册 custom.telegram；其他环境用密钥管理器注入 TELEGRAM_BOT_TOKEN。

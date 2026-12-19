@@ -11,6 +11,7 @@ import argparse
 import json
 import mimetypes
 import os
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -55,8 +56,8 @@ def call(method, payload=None, timeout=60):
             return {"ok": False, "error_code": error.code, "description": error.reason}
 
 
-def call_multipart(method, fields, file_field, file_path, timeout=120):
-    """POST multipart/form-data with one file (sendPhoto/sendVideo)."""
+def call_multipart_files(method, fields, files, timeout=120):
+    """POST multipart/form-data; files maps form field name -> local path."""
     url = f"https://api.telegram.org/bot{get_token()}/{method}"
     boundary = "----agent" + uuid.uuid4().hex
     body = b""
@@ -66,16 +67,17 @@ def call_multipart(method, fields, file_field, file_path, timeout=120):
         body += f"--{boundary}\r\n".encode()
         body += f'Content-Disposition: form-data; name="{key}"\r\n\r\n'.encode()
         body += str(value).encode("utf-8") + b"\r\n"
-    filename = os.path.basename(file_path)
-    mime = mimetypes.guess_type(filename)[0] or "application/octet-stream"
-    with open(file_path, "rb") as fh:
-        data = fh.read()
-    body += f"--{boundary}\r\n".encode()
-    body += (
-        f'Content-Disposition: form-data; name="{file_field}"; '
-        f'filename="{filename}"\r\n'
-    ).encode()
-    body += f"Content-Type: {mime}\r\n\r\n".encode() + data + b"\r\n"
+    for file_field, file_path in files.items():
+        filename = os.path.basename(file_path)
+        mime = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+        with open(file_path, "rb") as fh:
+            data = fh.read()
+        body += f"--{boundary}\r\n".encode()
+        body += (
+            f'Content-Disposition: form-data; name="{file_field}"; '
+            f'filename="{filename}"\r\n'
+        ).encode()
+        body += f"Content-Type: {mime}\r\n\r\n".encode() + data + b"\r\n"
     body += f"--{boundary}--\r\n".encode()
     request = urllib.request.Request(
         url, data=body,
@@ -91,6 +93,81 @@ def call_multipart(method, fields, file_field, file_path, timeout=120):
             return json.loads(error.read().decode("utf-8"))
         except Exception:
             return {"ok": False, "error_code": error.code, "description": error.reason}
+
+
+def call_multipart(method, fields, file_field, file_path, timeout=120):
+    """POST multipart/form-data with one file (sendPhoto/sendVideo)."""
+    return call_multipart_files(method, fields, {file_field: file_path}, timeout)
+
+
+MEDIA_EXT_TYPES = {
+    ".jpg": "photo", ".jpeg": "photo", ".png": "photo", ".webp": "photo",
+    ".mp4": "video", ".mov": "video", ".m4v": "video",
+}
+
+
+def video_probe(path):
+    """width/height/duration for a local video, {} if ffprobe fails.
+
+    Telegram clients squash the preview if sendVideo omits dimensions.
+    """
+    try:
+        probe = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0",
+             "-show_entries", "stream=width,height:format=duration",
+             "-of", "json", os.path.expanduser(path)],
+            capture_output=True, text=True, timeout=15, check=True)
+        info = json.loads(probe.stdout)
+        stream = info["streams"][0]
+        return {"width": stream["width"], "height": stream["height"],
+                "duration": round(float(info["format"]["duration"]))}
+    except Exception:
+        return {}
+
+
+def build_media_group(items, caption=""):
+    """Build (media list, attach files) for sendMediaGroup.
+
+    items: [(type, source)] where source is a local path (uploaded via
+    attach://) or an existing Telegram file_id (sent as-is). The caption
+    goes on the first item only.
+    """
+    media, files = [], {}
+    for i, (media_type, source) in enumerate(items):
+        entry = {"type": media_type}
+        path = os.path.expanduser(source)
+        if os.path.isfile(path):
+            field = f"file{i}"
+            entry["media"] = f"attach://{field}"
+            files[field] = path
+            if media_type == "video":
+                entry.update(video_probe(path))
+                entry["supports_streaming"] = True
+        else:
+            entry["media"] = source
+        if i == 0 and caption:
+            entry["caption"] = caption
+        media.append(entry)
+    return media, files
+
+
+def send_media_group(chat_id, items, caption="", reply_to_message_id=None,
+                     timeout=120):
+    """Send 2-10 photos/videos as one album (sendMediaGroup)."""
+    if not 2 <= len(items) <= 10:
+        return {"ok": False,
+                "description": "sendMediaGroup needs 2-10 items"}
+    media, files = build_media_group(items, caption)
+    fields = {"chat_id": chat_id, "media": json.dumps(media, ensure_ascii=False)}
+    if reply_to_message_id is not None:
+        fields["reply_parameters"] = json.dumps(
+            {"message_id": reply_to_message_id})
+    if files:
+        return call_multipart_files("sendMediaGroup", fields, files, timeout)
+    payload = {"chat_id": chat_id, "media": media}
+    if reply_to_message_id is not None:
+        payload["reply_parameters"] = {"message_id": reply_to_message_id}
+    return call("sendMediaGroup", payload, timeout=timeout)
 
 
 def download_file(file_id, dest_path, timeout=120):
@@ -132,6 +209,17 @@ def main():
         media.add_argument("--chat-id", required=True)
         media.add_argument("--file", required=True)
         media.add_argument("--caption", default="")
+        media.add_argument("--reply-to-message-id", type=int)
+    group = sub.add_parser("send-media-group")
+    group.add_argument("--chat-id", required=True)
+    group.add_argument("--caption", default="")
+    group.add_argument("--reply-to-message-id", type=int)
+    group.add_argument(
+        "--media", action="append", default=[],
+        help="repeatable, in order: photo:<path|file_id> or video:<path|file_id>")
+    group.add_argument(
+        "--file", action="append", default=[],
+        help="repeatable local path; type inferred from extension")
     download = sub.add_parser("download-file")
     download.add_argument("--file-id", required=True)
     download.add_argument("--out", required=True)
@@ -147,12 +235,28 @@ def main():
     elif args.command in ("send-photo", "send-video"):
         field = "photo" if args.command == "send-photo" else "video"
         method = "sendPhoto" if field == "photo" else "sendVideo"
+        fields = {"chat_id": args.chat_id, "caption": args.caption or None}
+        if args.reply_to_message_id is not None:
+            fields["reply_parameters"] = json.dumps(
+                {"message_id": args.reply_to_message_id})
         result = call_multipart(
-            method,
-            {"chat_id": args.chat_id, "caption": args.caption or None},
-            field,
-            os.path.expanduser(args.file),
-        )
+            method, fields, field, os.path.expanduser(args.file))
+    elif args.command == "send-media-group":
+        items = []
+        for spec in args.media:
+            media_type, _, source = spec.partition(":")
+            if media_type not in ("photo", "video") or not source:
+                parser.error(f"--media must be photo:<path|file_id> or "
+                             f"video:<path|file_id>, got {spec!r}")
+            items.append((media_type, source))
+        for path in args.file:
+            ext = os.path.splitext(path)[1].lower()
+            if ext not in MEDIA_EXT_TYPES:
+                parser.error(f"cannot infer media type from {path!r}; "
+                             f"use --media photo:{path}")
+            items.append((MEDIA_EXT_TYPES[ext], path))
+        result = send_media_group(
+            args.chat_id, items, args.caption, args.reply_to_message_id)
     elif args.command == "download-file":
         result = download_file(args.file_id, os.path.expanduser(args.out))
     elif args.command == "send-chat-action":

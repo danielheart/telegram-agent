@@ -190,6 +190,80 @@ def attach_media(update):
             print(f"reply media {rtype} update={update.get('update_id')} ok={bool(rdest)}", flush=True)
 
 
+MEDIA_GROUP_WAIT = 2.5  # seconds to let album items arrive before queueing
+
+
+def media_group_key(update):
+    msg = update.get("message") or {}
+    group_id = msg.get("media_group_id")
+    if not group_id:
+        return None
+    return [str((msg.get("chat") or {}).get("id")), str(group_id),
+            str((msg.get("from") or {}).get("id"))]
+
+
+def merge_media_group(updates):
+    """Merge one album's updates into a single queue item, or None.
+
+    Album items arrive as separate messages; only one usually carries the
+    caption/@mention. Relevance and caption are taken from any item, and
+    every attachment is downloaded (deduplicated by file_unique_id).
+    """
+    updates = sorted(updates, key=lambda u: (u.get("message") or {}).get(
+        "message_id") or 0)
+    if not any(relevant(u) for u in updates):
+        return None
+    caption = ""
+    primary = updates[0]
+    for update in updates:
+        msg = update.get("message") or {}
+        text = msg.get("text") or msg.get("caption") or ""
+        if text:
+            caption, primary = text, update
+            break
+    merged = json.loads(json.dumps(primary))
+    msg = merged.get("message") or {}
+    if caption and not (msg.get("text") or msg.get("caption")):
+        msg["caption"] = caption
+    merged["_media_group_id"] = msg.get("media_group_id")
+    merged["_group_update_ids"] = [u.get("update_id") for u in updates]
+    items, paths = [], []
+    for update in updates:
+        umsg = update.get("message") or {}
+        media_type, dest, error = _download_media(umsg, update.get("update_id"))
+        if not media_type:
+            continue
+        item = {"message_id": umsg.get("message_id"),
+                "media_type": media_type, "media_path": dest}
+        if error:
+            item["media_error"] = error
+        items.append(item)
+        if dest:
+            paths.append(dest)
+        print(f"album media {media_type} update={update.get('update_id')} "
+              f"ok={bool(dest)}", flush=True)
+    if items:
+        merged["_media_items"] = items
+        merged["_media_paths"] = paths
+        merged["_media_type"] = items[0]["media_type"]
+        if paths:
+            merged["_media_path"] = paths[0]
+        errors = [i["media_error"] for i in items if i.get("media_error")]
+        if errors and not paths:
+            merged["_media_error"] = errors[0]
+    quoted = msg.get("reply_to_message") or {}
+    if quoted:
+        rtype, rdest, rerror = _download_media(
+            quoted, f"{merged.get('update_id')}-reply")
+        if rtype:
+            merged["_reply_media_type"] = rtype
+            if rdest:
+                merged["_reply_media_path"] = rdest
+            if rerror:
+                merged["_reply_media_error"] = rerror
+    return merged
+
+
 def typing_loop(update_id, chat_id):
     deadline = time.time() + 600
     last_sent = 0
@@ -216,11 +290,14 @@ def main():
     while True:
         heartbeat("polling")
         state = load_state()
-        payload = {"timeout": 25}
+        # Poll briefly while an album is still arriving so its items can
+        # be merged instead of the caption-less ones being dropped.
+        poll_timeout = 2 if state.get("media_group_buffer") else 25
+        payload = {"timeout": poll_timeout}
         if state["next_offset"]:
             payload["offset"] = state["next_offset"]
         try:
-            result = helper.call("getUpdates", payload, timeout=40)
+            result = helper.call("getUpdates", payload, timeout=poll_timeout + 15)
         except Exception as exc:
             print(f"getUpdates error: {exc}", flush=True)
             heartbeat("error")
@@ -232,16 +309,30 @@ def main():
             time.sleep(60 if result.get("error_code") == 429 else 5)
             continue
         updates = result.get("result") or []
-        if not updates:
-            continue
         state = load_state()
-        known = set(state["processed_update_ids"]) | {u.get("update_id") for u in state["pending"]}
+        buffer = state.setdefault("media_group_buffer", [])
+        known = (set(state["processed_update_ids"])
+                 | {u.get("update_id") for u in state["pending"]}
+                 | {u.get("update_id") for entry in buffer
+                    for u in entry["updates"]})
         new_pending = []
         for update in updates:
             uid = update.get("update_id")
             if uid is not None:
                 state["next_offset"] = max(state["next_offset"], uid + 1)
             if uid in known:
+                continue
+            known.add(uid)
+            key = media_group_key(update)
+            if key:
+                entry = next((e for e in buffer if e["key"] == key), None)
+                if entry is None:
+                    entry = {"key": key, "updates": []}
+                    buffer.append(entry)
+                entry["updates"].append(update)
+                entry["last_at"] = time.time()
+                print(f"album item buffered {uid} group={key[1]} "
+                      f"size={len(entry['updates'])}", flush=True)
                 continue
             chat = (update.get("message") or {}).get("chat") or {}
             is_relevant = relevant(update)
@@ -265,6 +356,30 @@ def main():
             attach_media(update)
             state["pending"].append(update)
             new_pending.append((uid, chat.get("id")))
+        # Flush albums that have stopped growing (or hit the 10-item cap).
+        now = time.time()
+        still_buffered = []
+        for entry in buffer:
+            if (len(entry["updates"]) < 10
+                    and now - entry.get("last_at", 0) < MEDIA_GROUP_WAIT):
+                still_buffered.append(entry)
+                continue
+            merged = merge_media_group(entry["updates"])
+            for uid in (merged or {}).get("_group_update_ids") or [
+                    u.get("update_id") for u in entry["updates"]]:
+                if uid != (merged or {}).get("update_id"):
+                    state["processed_update_ids"].append(uid)
+            if merged:
+                chat = (merged.get("message") or {}).get("chat") or {}
+                state["pending"].append(merged)
+                new_pending.append((merged.get("update_id"), chat.get("id")))
+                print(f"album queued group={entry['key'][1]} "
+                      f"items={len(entry['updates'])}", flush=True)
+            else:
+                print(f"album dropped group={entry['key'][1]} "
+                      f"items={len(entry['updates'])}", flush=True)
+        state["media_group_buffer"] = still_buffered
+        state["processed_update_ids"] = state["processed_update_ids"][-200:]
         save_state(state)
         for uid, chat_id in new_pending:
             try:
