@@ -41,7 +41,11 @@ def main():
         )
         notice_ok = bool(result.get("ok"))
     state["pending"] = pending[1:]
-    tmp = STATE.with_suffix(".json.tmp")
+    done = state.setdefault("processed_update_ids", [])
+    if head.get("update_id") not in done:
+        done.append(head.get("update_id"))
+    state["processed_update_ids"] = done[-200:]
+    tmp = STATE.with_name(f"telegram-state.json.tmp{__import__('os').getpid()}")
     tmp.write_text(json.dumps(state, ensure_ascii=False))
     tmp.replace(STATE)
     print(
