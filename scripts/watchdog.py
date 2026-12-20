@@ -7,7 +7,9 @@ detached listener. Never restarts on rate limit (429): if the state
 file records rate_limited, it waits instead of hammering Telegram.
 """
 
+import fcntl
 import json
+import signal
 import os
 import pathlib
 import subprocess
@@ -62,13 +64,43 @@ def start_listener():
         )
 
 
+def listener_pids():
+    pids = []
+    for proc in pathlib.Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            cmd = proc.read_bytes().replace(b"\0", b" ").decode(errors="ignore")
+        except OSError:
+            continue
+        if "scripts/listener.py" in cmd and "watchdog" not in cmd:
+            pids.append(int(proc.parent.name))
+    return pids
+
+
 def main():
+    lock_fh = open(STATE_DIR / "watchdog.lock", "w")
+    try:
+        fcntl.flock(lock_fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return 0  # another watchdog already running
     while True:
         age, status = heartbeat_age()
         stale = age is None or age > STALE_SECONDS
-        if stale and not listener_alive() and not rate_limited():
-            start_listener()
-            time.sleep(30)  # give the new listener time to heartbeat
+        if stale and not rate_limited():
+            pids = listener_pids()
+            if not pids:
+                start_listener()
+                time.sleep(30)
+            elif age is not None and age > 180:
+                # Process exists but heartbeat dead: hung, kill and revive.
+                for pid in pids:
+                    try:
+                        os.kill(pid, signal.SIGTERM)
+                    except OSError:
+                        pass
+                time.sleep(5)
+                if not listener_pids():
+                    start_listener()
+                    time.sleep(30)
         time.sleep(CHECK_SECONDS)
 
 
