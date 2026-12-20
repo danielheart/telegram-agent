@@ -17,7 +17,6 @@
 - [ ] 9. 把本清单逐项结果（✅/❌ + 验证证据）发给主人，全部 ✅ 才算接入完成
 
 - `SKILL.md`：架构、启动步骤、关键坑、省 token 原则。先读这个。
-- `PROMPT.md`：复制给其他 Agent 的接入提示词 + 值班窗口指令。
 - `config.example.json`：复制为 `config.json` 后填机器人 id/用户名；不要写死单个群 id，所有群的艾特都要处理。
 - `scripts/telegram.py`：Bot API 助手（get-me / get-updates / send-message / send-photo / send-video / send-media-group（多图/视频一次相册组，--media photo:<路径|file_id> 可重复、caption 放第一项）/ download-file / send-chat-action）。
 - `scripts/listener.py`：分离进程长轮询监听器，typing + 简单消息秒回 + 排队 + 图片/视频/文档自动下载（按 file_unique_id 去重，已下载的附件不重复下载、复用本地路径；相册组按 media_group_id 合并为一条队列项、全部附件下载，wait 输出 media_paths）。
