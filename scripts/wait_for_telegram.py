@@ -28,7 +28,7 @@ while True:
     pending = state.get("pending") or []
     if pending:
         out = []
-        for u in pending:
+        for u in pending[:1]:
             msg = u.get("message") or {}
             chat = msg.get("chat") or {}
             sender = msg.get("from") or {}
