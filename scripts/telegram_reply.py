@@ -70,7 +70,7 @@ def main():
     if args.update_id not in state["processed_update_ids"]:
         state["processed_update_ids"].append(args.update_id)
     state["processed_update_ids"] = state["processed_update_ids"][-200:]
-    tmp = STATE + ".tmp"
+    tmp = f"{STATE}.tmp{os.getpid()}"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(state, fh, ensure_ascii=False)
     os.replace(tmp, STATE)
