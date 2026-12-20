@@ -48,14 +48,14 @@ def load_state():
 
 
 def save_state(state):
-    tmp = STATE + ".tmp"
+    tmp = f"{STATE}.tmp{os.getpid()}"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(state, fh, ensure_ascii=False)
     os.replace(tmp, STATE)
 
 
 def heartbeat(status):
-    tmp = HEARTBEAT + ".tmp"
+    tmp = f"{HEARTBEAT}.tmp{os.getpid()}"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump({"ts": time.time(), "pid": os.getpid(), "status": status}, fh)
     os.replace(tmp, HEARTBEAT)
@@ -335,6 +335,7 @@ def main():
 
 def process_updates(updates):
         state = load_state()
+        initial_ids = {u.get("update_id") for u in state["pending"]}
         buffer = state.setdefault("media_group_buffer", [])
         known = (set(state["processed_update_ids"])
                  | {u.get("update_id") for u in state["pending"]}
@@ -405,6 +406,16 @@ def process_updates(updates):
                       f"items={len(entry['updates'])}", flush=True)
         state["media_group_buffer"] = still_buffered
         state["processed_update_ids"] = state["processed_update_ids"][-200:]
+        # Merge changes made meanwhile by reply/drop scripts so a replied
+        # or dropped update is not resurrected by this save.
+        fresh = load_state()
+        done = set(fresh["processed_update_ids"]) | set(state["processed_update_ids"])
+        state["processed_update_ids"] = sorted(done)[-200:]
+        fresh_pending = {u.get("update_id") for u in fresh["pending"]}
+        state["pending"] = [u for u in state["pending"]
+                            if u.get("update_id") not in done
+                            and (u.get("update_id") in fresh_pending
+                                 or u.get("update_id") not in initial_ids)]
         save_state(state)
         for uid, chat_id in new_pending:
             try:
