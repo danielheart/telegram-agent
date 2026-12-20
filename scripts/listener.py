@@ -287,8 +287,17 @@ def main():
         print("another listener is already running", flush=True)
         return 0
     print("listener started", flush=True)
+    status = {"value": "polling"}
+
+    def heartbeat_loop():
+        while True:
+            heartbeat(status["value"])
+            time.sleep(10)
+
+    threading.Thread(target=heartbeat_loop, daemon=True).start()
+    conflict_backoff = 5
     while True:
-        heartbeat("polling")
+        status["value"] = "polling"
         state = load_state()
         # Poll briefly while an album is still arriving so its items can
         # be merged instead of the caption-less ones being dropped.
@@ -300,15 +309,31 @@ def main():
             result = helper.call("getUpdates", payload, timeout=poll_timeout + 15)
         except Exception as exc:
             print(f"getUpdates error: {exc}", flush=True)
-            heartbeat("error")
+            status["value"] = "error"
             time.sleep(5)
             continue
         if not result.get("ok"):
             print(f"getUpdates not ok: {result}", flush=True)
-            heartbeat("error")
-            time.sleep(60 if result.get("error_code") == 429 else 5)
+            status["value"] = "error"
+            if result.get("error_code") == 429:
+                time.sleep(60)
+            elif result.get("error_code") == 409:
+                time.sleep(conflict_backoff)
+                conflict_backoff = min(conflict_backoff * 2, 120)
+            else:
+                time.sleep(5)
             continue
+        conflict_backoff = 5
         updates = result.get("result") or []
+        try:
+            process_updates(updates)
+        except Exception as exc:
+            print(f"process error: {exc!r}", flush=True)
+            status["value"] = "error"
+            time.sleep(5)
+
+
+def process_updates(updates):
         state = load_state()
         buffer = state.setdefault("media_group_buffer", [])
         known = (set(state["processed_update_ids"])
