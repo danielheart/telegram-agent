@@ -18,14 +18,22 @@ import urllib.request
 import uuid
 
 
+_TOKEN = None
+
+
 def get_token():
+    global _TOKEN
+    if _TOKEN:
+        return _TOKEN
     env_token = os.environ.get("TELEGRAM_BOT_TOKEN")
     if env_token:
-        return env_token
+        _TOKEN = env_token
+        return _TOKEN
     sys.path.insert(0, "/opt/muse/skills/custom-connector-setup/bin")
     from dynamic_credentials import dynamic_credential_entry
 
-    return dynamic_credential_entry("custom.telegram")["surrogate"]
+    _TOKEN = dynamic_credential_entry("custom.telegram")["surrogate"]
+    return _TOKEN
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
