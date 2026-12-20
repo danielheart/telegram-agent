@@ -276,7 +276,7 @@ def typing_loop(update_id, chat_id):
             except Exception as exc:
                 print(f"typing failed: {exc}", flush=True)
             last_sent = time.time()
-        time.sleep(1)
+        time.sleep(4)
 
 
 def main():
